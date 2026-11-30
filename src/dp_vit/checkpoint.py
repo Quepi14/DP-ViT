@@ -18,7 +18,10 @@ CHECKPOINT_FORMAT_VERSION = 1
 
 def _sanitize_for_weights_only(value: Any) -> Any:
     """Recursively convert metadata values into weights_only-safe primitives."""
-    if value is None or isinstance(value, (bool, str)):
+    if value is None or isinstance(value, (bool, np.bool_)):
+        return bool(value) if value is not None else None
+
+    if isinstance(value, str):
         return value
 
     if isinstance(value, (int, np.integer)):
@@ -311,6 +314,16 @@ def _validate_checkpoint_payload(payload: Any) -> None:
             "pruning_report must be a dictionary or None."
         )
 
+    extra_metadata = payload.get("extra_metadata")
+
+    if (
+        extra_metadata is not None
+        and not isinstance(extra_metadata, dict)
+    ):
+        raise TypeError(
+            "extra_metadata must be a dictionary or None."
+        )
+
 
 def _validate_class_names(
     class_names: list[str] | None,
@@ -346,6 +359,7 @@ def save_checkpoint(
     ics_calibration: ICSCalibration,
     class_names: list[str] | None = None,
     pruning_report: dict[str, Any] | None = None,
+    extra_metadata: dict[str, Any] | None = None,
 ) -> Path:
     """Save a DP-ViT checkpoint and reconstruction metadata."""
 
@@ -370,6 +384,14 @@ def save_checkpoint(
     ):
         raise TypeError(
             "pruning_report must be a dictionary or None."
+        )
+
+    if (
+        extra_metadata is not None
+        and not isinstance(extra_metadata, dict)
+    ):
+        raise TypeError(
+            "extra_metadata must be a dictionary or None."
         )
 
     mlp_widths = _get_mlp_widths(model)
@@ -411,6 +433,11 @@ def save_checkpoint(
             if pruning_report is not None
             else None
         ),
+        "extra_metadata": (
+            _sanitize_for_weights_only(extra_metadata)
+            if extra_metadata is not None
+            else None
+        ),
         "model_state_dict": model_state_dict,
     }
 
@@ -443,7 +470,7 @@ def load_checkpoint(
     Returns:
         model: Reconstructed DP-ViT model.
         ics_calibration: Saved ICS calibration parameters.
-        metadata: Class names, MLP widths, and pruning report.
+        metadata: Class names, MLP widths, pruning report, and extra metadata.
     """
 
     checkpoint_path = Path(path).expanduser()
@@ -527,6 +554,7 @@ def load_checkpoint(
         "class_names": class_names,
         "mlp_widths": mlp_widths,
         "pruning_report": payload.get("pruning_report"),
+        "extra_metadata": payload.get("extra_metadata"),
     }
 
     return model, calibration, metadata
